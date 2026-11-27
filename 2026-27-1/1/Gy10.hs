@@ -262,8 +262,8 @@ pAdd :: Parser Exp
 --pAdd = leftAssoc (:+) pMul (char' '+')
 pAdd = chainl1 pDivMinus ((:+) <$ char' '+')
 
--- >>> runParser pAdd "1 + 2 * 3.5 + 4"
--- Right ((IntLit 1 :+ (IntLit 2 :* FloatLit 3.5)) :+ IntLit 4,"")
+-- >>> runParser pAdd "1 + 2 - 3.5 ^ 4 - 5"
+-- Right (IntLit 1 :+ (IntLit 2 :- ((FloatLit 3.5 :^ IntLit 4) :- IntLit 5)),"")
 
 -- 3,
 -- Minden operátor parsernél a kötési irány alapján felépítünk egy parsert
