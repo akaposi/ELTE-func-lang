@@ -12,13 +12,17 @@ import Control.Monad.Except
 data Op = Add | Sub | Mul | Div | Pow
   deriving (Show)
 
+-- simply-typed
+data Type = NumType | Fun Type Type
+  deriving (Show, Eq)
+
 data Expr
   = Lit Int
   | Op Op Expr Expr
   | Var String
   | Lam String Expr      -- \x -> e
   | App Expr Expr        -- f x               -- f x y ~ App (App (Var "f") (Var "x")) (Var "y")
-  | Let String Expr Expr -- let x = e1 in e2
+  | Let String Type Expr Expr -- let x : t = e1 in e2
   deriving (Show)
 
 type Parser a = StateT String (Except (Last String)) a
@@ -179,10 +183,20 @@ parseSum = do
   rest <- many $ (,) <$> (Add <$ plus <|> Sub <$ minus) <*> parseProd
   return $ foldl (\e1 (op, e2) -> Op op e1 e2) first rest
 
+parseTypeAtom :: Parser Type
+parseTypeAtom =
+  NumType <$ tok (string "Num") <|>
+  parenOpen *> parseType <* parenClose
+
+parseType :: Parser Type
+parseType =
+  Fun <$> parseTypeAtom <* arrow <*> parseType <|>
+  parseTypeAtom
+
 parseExpr :: Parser Expr
 parseExpr =
   Lam <$ backslash <*> parseVar <* arrow <*> parseExpr <|>
-  Let <$ let_ <*> parseVar <* equals <*> parseExpr <* in_ <*> parseExpr <|>
+  Let <$ let_ <*> parseVar <* tok (char ':') <*> parseType <* equals <*> parseExpr <* in_ <*> parseExpr <|>
   parseSum
 
 parseFull :: Parser Expr
