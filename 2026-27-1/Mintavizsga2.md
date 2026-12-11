@@ -175,7 +175,7 @@ Vegyük fel a kifejezésnyelvbe a `(:<=) :: Exp -> Exp -> Exp` és a `(:<) :: Ex
 
 Az operátorok szintaxisa a következő:
 
-- A `(<=)` legyen egy 8-as erősségű, nem kötő operátor. A `(<)` pedig egy 9-es erősségű, nem kötő operátor. __(2 pont)__
+- A `(<)` legyen egy 8-as erősségű, nem kötő operátor. A `(<=)` pedig egy 9-es erősségű, nem kötő operátor. __(2 pont)__
 
 A `for` ciklus szintaxisas a következő:
 - A `for` kulcsszó
@@ -209,7 +209,7 @@ Egészítsd ki az interpretert `for` ciklussal és a `(<=)`, `(<)` operátorokka
 
 A `(<=)` és a `(<)` operátorok működése a következő:
 
-- Int és Float-ra elvégik a megfelelő összehasonlítást (`<=` : kisebb egyenlő mint , `<` : kisebb mint).
+- Int és Float-ra elvégzik a megfelelő összehasonlítást (`<=` : kisebb egyenlő mint , `<` : kisebb mint).
 - Minden másra típushibát adnak vissza! __(2 pont)__
 
 A `for` ciklus a más nyelvekből (C++, C#) megszokott `for` ciklus. Működése a következő: __(2 pont)__

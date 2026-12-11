@@ -1,13 +1,13 @@
 {-# LANGUAGE LambdaCase #-}
 {-# OPTIONS_GHC -Wno-unused-imports -Wno-name-shadowing -Wno-unused-matches -Wno-unrecognised-pragmas -Wincomplete-patterns #-}
-module Lib where
+module Gy12 where
 
 import Control.Monad.State
 import Control.Monad.Except
 import Control.Monad.Reader
 import Control.Monad.Writer
 import Control.Monad.IO.Class
-import Data.List
+import Data.List hiding (singleton)
 import Data.Bifunctor
 import Data.Bitraversable
 import Control.Monad
@@ -20,6 +20,97 @@ import Debug.Trace
 {-# ANN module "HLint: ignore Evaluate" #-}
 {-# ANN module "HLint: ignore Use ++" #-}
 
+
+-- Task 1
+
+data Heap a = Node (Heap a) a (Heap a) | Empty
+    deriving (Show, Eq)
+
+singleton :: a -> Heap a
+singleton a = Node Empty a Empty
+
+instance Functor Heap where
+  fmap :: (a -> b) -> Heap a -> Heap b
+  fmap f Empty = Empty
+  fmap f (Node hl a hr) = Node (fmap f hl) (f a) (fmap f hr)
+
+instance Foldable Heap where
+  foldMap :: Monoid m => (a -> m) -> Heap a -> m
+  foldMap f Empty = mempty
+  foldMap f (Node hl a hr) = foldMap f hl <> f a <> foldMap f hr
+
+instance Traversable Heap where
+  traverse :: Applicative f => (a -> f b) -> Heap a -> f (Heap b)
+  traverse f Empty = pure Empty
+  traverse f (Node hl a hr) = Node <$> traverse f hl <*> f a <*> traverse f hr
+
+h1 :: Heap Int
+h1 = Node Empty 1 Empty
+
+h2 :: Heap Char
+h2 = Node (Node (singleton 'h') 'e' (Node (singleton 'l') 'l' (singleton 'o'))) ' ' (Node (Node (singleton 'w') 'o' (singleton 'r')) 'l' (singleton 'd'))
+
+h3 :: Heap Bool
+h3 = Node (singleton False) True h3
+
+verifyInvariant :: Ord a => Heap a -> Bool
+verifyInvariant Empty = True
+verifyInvariant (Node Empty a Empty) = True
+verifyInvariant (Node Empty a hr) = minimum hr >= a && verifyInvariant hr
+verifyInvariant (Node hl a Empty) = minimum hl >= a && verifyInvariant hl
+verifyInvariant (Node hl@(Node hll al hlr) a hr@(Node hrl ar hrr)) = verifyInvariant hl && verifyInvariant hr && al >= a && ar >= a
+
+-- >>> not (verifyInvariant h2)
+-- True
+
+heapDepth :: (Ord a, Num a) => Heap b -> a
+heapDepth Empty = 0
+heapDepth (Node hl _ hr) = 1 + max (heapDepth hl) (heapDepth hr)
+
+-- >>> heapDepth h2 == 4
+-- True
+
+
+-- Task 2
+
+type NAV a = ReaderT [(String, (Int, Int))] (StateT [String] IO) a  
+
+runNAV navMonad initialState initialReader = runStateT (runReaderT navMonad initialReader) initialState
+
+audit :: String -> NAV Int
+audit ember = do
+  navDB <- ask
+  case lookup ember navDB of
+    Nothing -> do
+      liftIO $ putStrLn $ ember ++ " adót csal"
+      return 0
+    Just (fizetendo, fizetett) -> return $ max 0 (fizetendo - fizetett)
+
+-- >>> runNAV (audit "Artúr") ["Pisti", "Gyuszi"] [("Gergő", (10, 0)), ("Pisti", (10, 9)), ("Artúr", (100, 101))]
+-- (0,["Pisti","Gyuszi"])
+
+payTaxes :: String -> NAV Int
+payTaxes ember = do
+  line <- liftIO getLine
+  let n = read line :: Int
+  navDB <- ask
+  case lookup ember navDB of
+    Nothing -> do
+      liftIO $ putStrLn $ ember ++ show n ++ " Ft visszatérítést kap"
+      return $ negate n
+    Just (fizetendo, fizetett) -> do
+      eredmeny <- local ((ember, (fizetendo, fizetett + n)) : ) (audit ember)
+      case eredmeny of
+        0 -> case fizetendo < fizetett + n of
+          True -> do
+            liftIO $ putStrLn $ ember ++ " " ++ show (abs(fizetendo - (fizetett + n))) ++ " Ft visszetérítést kap"
+            return $ fizetendo - (fizetett + n)
+          False -> do
+            liftIO $ putStrLn $ ember ++ "-nak/nek nem kell adót fizetnie"
+            return 0
+        _ -> return eredmeny
+
+-- >>> runNAV (payTaxes "Pisti") ["Pisti", "Gyuszi"] [("Gergő", (10, 0)), ("Pisti", (10, 9)), ("Artúr", (100, 101))]
 
 -- Utils
 
@@ -204,6 +295,8 @@ data Exp
   | Exp :/ Exp           -- e1 / e2
   | Exp :== Exp          -- e1 == e2
   | Exp :$ Exp           -- e1 $ e2
+  | Exp :<= Exp
+  | Exp :< Exp
   | Not Exp              -- not e
   | Sign Exp             -- sign e
   deriving (Eq, Show)
@@ -236,13 +329,17 @@ instance Fractional Exp where
 +--------------------+--------------------+--------------------+
 | ==                 | Nincs              | 10                 |
 +--------------------+--------------------+--------------------+
+| <=                 | Nincs              | 9                  |
++--------------------+--------------------+--------------------+
+| <                  | Nincs              | 8                  |
++--------------------+--------------------+--------------------+
 | $                  | Jobbra             | 6                  |
 +--------------------+--------------------+--------------------+
 
 -}
 
 keywords :: [String]
-keywords = ["true", "false", "not", "sign", "if", "then", "do", "for", "lam", "end", "while"]
+keywords = ["true", "false", "not", "sign", "if", "then", "do", "for", "lam", "end", "while", "for"]
 
 pNonKeyword :: Parser String
 pNonKeyword = do
@@ -278,11 +375,17 @@ pAdd = chainr1 pDiv ((:+) <$ char' '+')
 pMinus :: Parser Exp
 pMinus = chainl1 pAdd ((:-) <$ char' '-')
 
+pLTEQ :: Parser Exp
+pLTEQ = nonAssoc (:<=) pEq (string' "<=") 
+
+pLT :: Parser Exp
+pLT = nonAssoc (:<) pLTEQ (string' "<")
+
 pEq :: Parser Exp
 pEq = nonAssoc (:==) pMinus (string' "==")
 
 pDollar :: Parser Exp
-pDollar = chainr1 pEq ((:$) <$ char' '$')
+pDollar = chainr1 pLT ((:$) <$ char' '$')
 
 pExp :: Parser Exp -- táblázat legalja
 pExp = pDollar
@@ -292,6 +395,7 @@ data Statement
   = If Exp [Statement]        -- if e then p end
   | While Exp [Statement]     -- while e do p end
   | Assign String Exp         -- v := e
+  | For Statement Exp Statement [Statement]
   deriving (Eq, Show)
 
 program :: Parser [Statement]
@@ -299,7 +403,7 @@ program = tok $ many (statement <* char' ';')
 
 
 statement :: Parser Statement
-statement = asum "statement: no statement matched" [sIf, sWhile, sAssign]
+statement = asum "statement: no statement matched" [sIf, sWhile, sAssign, sFor]
 
 sIf :: Parser Statement
 sIf = If <$> (pKeyword "if" *> pExp) <*> (pKeyword "then" *> program <* pKeyword "end")
@@ -309,6 +413,37 @@ sWhile = While <$> (pKeyword "while" *> pExp) <*> (pKeyword "do" *> program <* p
 
 sAssign :: Parser Statement
 sAssign = Assign <$> pNonKeyword <*> (pKeyword ":=" *> pExp)
+
+sFor :: Parser Statement
+sFor = do
+  pKeyword "for"
+  char' '('
+  st1 <- statement
+  char' ','
+  exp <- pExp
+  char' ','
+  st2 <- statement
+  char' ')'
+  pKeyword "do"
+  sts <- program
+  pKeyword "end"
+  return $ For st1 exp st2 sts
+
+-- >>> parseProgram "for (x := 10 , x < 10 , x := x + 1) do end;"
+-- Right [For (Assign "x" (IntLit 10)) (Var "x" :< IntLit 10) (Assign "x" (Var "x" :+ IntLit 1)) []]
+
+-- >>> parseProgram "x := 1; y := x + 2;"
+-- Right [Assign "x" (IntLit 1),Assign "y" (Var "x" :+ IntLit 2)]
+
+-- >>> parseProgram "x := 10; x := x == 10;"
+-- Right [Assign "x" (IntLit 10),Assign "x" (Var "x" :== IntLit 10)]
+
+
+{-
+
+A mintavizsga2 hibás leírású volt a <= nem lehet a < előtt parseolásnál, ezt kellett megcserélni a műkódéshez
+
+-}
 
 parseProgram :: String -> Either String [Statement]
 parseProgram s = case runParser (topLevel program) s of
@@ -393,7 +528,20 @@ evalExp exp env = case exp of
     case v1 of
       (VLam s env' e) -> evalExp e ((s, v2) : env')
       _ -> throwError (TypeError $ "Type error in the operands of function application\nSTACK TRACE:\n" ++ stackTrace)
-
+  e1 :<= e2 -> do
+    v1 <- evalExp e1 env
+    v2 <- evalExp e2 env
+    case (v1, v2) of
+      (VInt n1, VInt n2) -> return $ VBool $ n1 <= n2
+      (VFloat f1, VFloat f2) -> return $ VBool $ f1 <= f2
+      _ -> throwError (TypeError $ "Type error in the operands of <=\nSTACK TRACE:\n" ++ stackTrace)
+  e1 :< e2 -> do
+    v1 <- evalExp e1 env
+    v2 <- evalExp e2 env
+    case (v1, v2) of
+      (VInt n1, VInt n2) -> return $ VBool $ n1 < n2
+      (VFloat f1, VFloat f2) -> return $ VBool $ f1 < f2
+      _ -> throwError (TypeError $ "Type error in the operands of <\nSTACK TRACE:\n" ++ stackTrace)
 
 updateEnv :: Env -> String -> Val -> Env
 updateEnv [] s v = [(s,v)]
@@ -431,3 +579,21 @@ evalStatement st = case st of
         evalStatement (While e sts)
       VBool _ -> pure ()
       _ -> throwError (TypeError $ "Type error in the condition of 'while'\nSTACK TRACE:\n" ++ stackTrace)
+  For st1 exp st2 prog -> do
+    env <- get
+    evalStatement st1
+    env' <- get
+    v <- evalExp exp env'
+    case v of
+      VBool True -> do
+        inBlockScope $ evalProgram prog
+        evalStatement st2
+        evalStatement (While exp (prog ++ [st2])) --- Itt apró változtatás történ az órai megoldáshoz képest, a for ciklus létrehozó statementje csak egyzer fut le, tuána while ciklusként futtatjuk, mert effektíve az
+        modify (take (length env))
+      VBool _ -> modify (take (length env))
+      _ -> throwError $ TypeError "Type error in for"
+
+
+
+-- >>> run "y := 0; for (x := 0 , x < 10 , x := x + 1) do y := y + x; end;"
+-- [("y",VInt 45)]
